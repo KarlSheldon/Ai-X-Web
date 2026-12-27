@@ -78,16 +78,19 @@ rm -rf "$STAGE_DIR/Samples" "$STAGE_DIR/Samples.info" \
        "$STAGE_DIR/Locale/Catalogs"
 mkdir -p "$STAGE_DIR/Locale/Catalogs"
 
-mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/usr/bin" "$STAGE_DIR/NDK/Include_I" "$STAGE_DIR/Examples/Asm" "$STAGE_DIR/REXX"
+mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/usr/bin" "$STAGE_DIR/Demos" "$STAGE_DIR/NDK/Include_I" "$STAGE_DIR/Examples/Asm" "$STAGE_DIR/REXX"
 cp -a "$SRC_SYSROOT/lib/ld.so.1"   "$STAGE_DIR/lib/ld.so.1"
 cp -a "$SRC_SYSROOT/lib/libc.so.6" "$STAGE_DIR/lib/libc.so.6"
 # Resolve symlinks so PFS3 stores real binaries cleanly
-for f in aixasm sysspeed amidock bpc bp; do
+for f in aixasm sysspeed amidock bpc bp boingball bobsdemo pascalsprites; do
     if [[ -f "$SRC_BUILD/$f" ]]; then
         cp -L "$SRC_BUILD/$f" "$STAGE_DIR/usr/bin/$f"
         chmod 755 "$STAGE_DIR/usr/bin/$f"
     fi
 done
+if [[ -f "$ROOT_DIR/pascal/examples/pascal_sprite_demo.pas" ]]; then
+    cp -f "$ROOT_DIR/pascal/examples/pascal_sprite_demo.pas" "$STAGE_DIR/Demos/pascal_sprite_demo.pas"
+fi
 if [[ -d "$ROOT_DIR/ndk/include_asm" ]]; then
     cp -r "$ROOT_DIR/ndk/include_asm/." "$STAGE_DIR/NDK/Include_I/"
 fi
