@@ -407,6 +407,13 @@ function frameTick(now) {
 }
 
 async function startBoot(preserveDisk = true) {
+  if (window.location.protocol === "file:") {
+    showError(
+      "Cannot boot from file:// — browsers block fetch() and WebAssembly on local files. " +
+      "Run `python3 serve.py 8080` inside the web/ folder and open http://localhost:8080/."
+    );
+    return;
+  }
   stopLoop();
   clearError();
   bootBtn.disabled = true;
@@ -601,7 +608,19 @@ document.querySelectorAll(".btn-chip[data-cmd]").forEach((btn) => {
 });
 
 window.addEventListener("keydown", (ev) => {
-  if (!wasmExports || runtimeEl.classList.contains("hidden") || isTypingInForm(ev.target)) return;
+  if (runtimeEl.classList.contains("hidden")) {
+    if (
+      ev.key === "Enter" &&
+      !ev.repeat &&
+      !bootBtn.disabled &&
+      !(ev.target && ["BUTTON", "SELECT", "INPUT", "TEXTAREA", "LABEL", "A"].includes(ev.target.tagName))
+    ) {
+      ev.preventDefault();
+      startBoot(true);
+    }
+    return;
+  }
+  if (!wasmExports || isTypingInForm(ev.target)) return;
   const rawkey = CODE_TO_RAWKEY[ev.code];
   if (rawkey === undefined) return;
   if (["Tab", "Backspace", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.code)) {

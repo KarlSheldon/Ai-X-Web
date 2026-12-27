@@ -67,8 +67,8 @@
       </div>
 
       <div class="cta-row">
-        <button id="bootBtn" class="btn-primary" type="button">Enter &amp; Boot Ai XBench 64 v0.7</button>
-        <span class="cta-note">Tip: Right-click on the canvas opens Amiga menus. Use <code>?autoboot=1</code> to launch immediately.</span>
+        <button id="bootBtn" class="btn-primary" type="button" autofocus>Enter &amp; Boot Ai XBench 64 v0.7</button>
+        <span class="cta-note">Press <strong>Enter</strong> or click to boot. Right-click on the canvas opens Amiga menus. Use <code>?autoboot=1</code> to launch immediately.</span>
       </div>
 
       <div id="progressWrap" class="progress-wrap hidden">
@@ -147,6 +147,32 @@
   </section>
 
   <input id="runtimeDiskInput" type="file" accept=".img,.hdf,.bin" class="hidden">
-  <script type="module" src="aix_web.js"></script>
+  <script>
+    (function () {
+      var box = document.getElementById("errorBox");
+      function showBanner(msg) {
+        if (!box) return;
+        box.textContent = msg;
+        box.classList.remove("hidden");
+      }
+      if (window.location.protocol === "file:") {
+        showBanner(
+          "This page was opened directly via file://. Browsers block WebAssembly and disk-image fetch() from file:// URLs. " +
+          "Start the included local server inside the web/ folder (python3 serve.py 8080) and open http://localhost:8080/ instead."
+        );
+      }
+      window.__aixShowLoadError = function () {
+        showBanner(
+          "Could not load aix_web.js. Make sure index.html, style.css, aix_web.js, and the assets/ folder are all in the same directory and served over http:// or https:// (e.g. python3 serve.py 8080)."
+        );
+      };
+      window.addEventListener("error", function (ev) {
+        if (!window.__aixWeb && ev && ev.message) {
+          showBanner("Startup error: " + ev.message);
+        }
+      });
+    })();
+  </script>
+  <script defer src="aix_web.js" onerror="window.__aixShowLoadError && window.__aixShowLoadError()"></script>
 </body>
 </html>
