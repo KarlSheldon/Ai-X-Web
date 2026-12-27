@@ -447,6 +447,9 @@ async function startBoot(preserveDisk = true) {
     fpsFrames = 0;
     bootEpochErrorCount = 0;
     mouseButtons = 0;
+    lastMouseX = -1;
+    lastMouseY = -1;
+    lastMouseBtns = -1;
 
     canvas.width = fbW;
     canvas.height = fbH;
@@ -524,11 +527,12 @@ function isTypingInForm(target) {
 function canvasPoint(ev) {
   const rect = canvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
-  const x = Math.round(((ev.clientX - rect.left) / rect.width) * fbW);
-  const y = Math.round(((ev.clientY - rect.top) / rect.height) * fbH);
+  const fx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+  const fy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+  /* Intuition UK_HID_MOUSE_ABS expects USB tablet normalized 0..32767 coordinates */
   return {
-    x: Math.max(0, Math.min(fbW - 1, x)),
-    y: Math.max(0, Math.min(fbH - 1, y)),
+    x: Math.round(fx * 32767),
+    y: Math.round(fy * 32767),
   };
 }
 
@@ -636,26 +640,36 @@ window.addEventListener("keyup", (ev) => {
   wasmExports.wasm_push_key(rawkey, 0, 0, modsFromEvent(ev));
 });
 
-canvas.addEventListener("mousemove", (ev) => {
+let lastMouseX = -1, lastMouseY = -1, lastMouseBtns = -1;
+
+function pushMouse(ev) {
   if (!wasmExports) return;
   const pt = canvasPoint(ev);
+  if (pt.x === lastMouseX && pt.y === lastMouseY && mouseButtons === lastMouseBtns) return;
+  lastMouseX = pt.x;
+  lastMouseY = pt.y;
+  lastMouseBtns = mouseButtons;
   wasmExports.wasm_push_mouse_abs(pt.x, pt.y, mouseButtons);
+}
+
+canvas.addEventListener("mousemove", (ev) => {
+  if (!wasmExports) return;
+  mouseButtons = (ev.buttons & 0x07);
+  pushMouse(ev);
 });
 
 canvas.addEventListener("mousedown", (ev) => {
   if (!wasmExports) return;
   ev.preventDefault();
   canvas.focus({ preventScroll: true });
-  mouseButtons |= buttonBit(ev.button);
-  const pt = canvasPoint(ev);
-  wasmExports.wasm_push_mouse_abs(pt.x, pt.y, mouseButtons);
+  mouseButtons = (ev.buttons & 0x07) | buttonBit(ev.button);
+  pushMouse(ev);
 });
 
 window.addEventListener("mouseup", (ev) => {
   if (!wasmExports || mouseButtons === 0) return;
   mouseButtons &= ~buttonBit(ev.button);
-  const pt = canvasPoint(ev);
-  wasmExports.wasm_push_mouse_abs(pt.x, pt.y, mouseButtons);
+  pushMouse(ev);
 });
 
 canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());

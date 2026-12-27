@@ -5,7 +5,7 @@
   "shell": "Ai X Shell",
   "arch": "wasm32 / MC68060",
   "files": {
-    "wasm": { "path": "assets/aixweb.wasm", "bytes": 120870 },
+    "wasm": { "path": "assets/aixweb.wasm", "bytes": 120865 },
     "rom":  { "path": "assets/kickstart31.rom", "bytes": 524288 },
     "ext":  { "path": "assets/kickstart31_ext.rom", "bytes": 1048576 },
     "disk": { "path": "assets/amigasys_web.img", "bytes": 25165824 }

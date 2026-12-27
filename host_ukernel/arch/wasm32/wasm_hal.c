@@ -247,10 +247,10 @@ void hid_push_event(const uk_hid_event_t *ev) {
     g_hid_head = nxt;
 }
 int hid_pop_event(uk_hid_event_t *out) {
-    if (!out || g_hid_head == g_hid_tail) return 0;
+    if (!out || g_hid_head == g_hid_tail) return -1;
     *out = g_hid_q[g_hid_tail];
     g_hid_tail = (g_hid_tail + 1U) & 255U;
-    return 1;
+    return 0;
 }
 void hid_poll_drivers(void) {}
 void hid_register_poller(void (*poll_fn)(void)) { (void)poll_fn; }
