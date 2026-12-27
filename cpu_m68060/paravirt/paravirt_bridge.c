@@ -1001,12 +1001,16 @@ bool m68060_was_explicit_poweroff(void) {
 }
 
 static bool pv_is_qemu_tcg(void) {
+#if defined(__x86_64__) || defined(_M_X64)
     uint32_t eax = 1U, ebx = 0, ecx = 0, edx = 0;
     __asm__ volatile("cpuid" : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
     if (!(ecx & (1U << 31))) return false;
     eax = 0x40000000U; ebx = ecx = edx = 0;
     __asm__ volatile("cpuid" : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
     return (ebx == 0x54474354U && ecx == 0x43544743U && edx == 0x47435447U);
+#else
+    return false;
+#endif
 }
 
 /* PV_HMEM backend: 2 MiB chunks from the ukernel high-memory pool (identity mapped) */
@@ -1023,10 +1027,13 @@ static void *pv_alloc_exec(void *ctx, size_t size) {
     return phys ? (void *)(uintptr_t)phys : NULL;
 }
 
-void m68060_boot_and_run(const BootInfo *bi) {
+void m68060_boot_init(const BootInfo *bi) {
     kmemset(&g_pv, 0, sizeof(g_pv));
     uint64_t avail = pmm_free_bytes();
     uint64_t target = 64ULL * 1024ULL * 1024ULL;
+#if defined(__wasm__)
+    target = 64ULL * 1024ULL * 1024ULL;
+#else
     if (avail > (768ULL * 1024ULL * 1024ULL)) {
         /* On high-RAM systems (>768 MiB free), give the 68060 guest up to 512 MiB direct RAM
          * while leaving >=75% of the host pool for PV_HMEM bank switching and RAD: drives. */
@@ -1038,6 +1045,7 @@ void m68060_boot_and_run(const BootInfo *bi) {
         if (target > (256ULL * 1024ULL * 1024ULL)) target = 256ULL * 1024ULL * 1024ULL;
         if (target < (64ULL * 1024ULL * 1024ULL)) target = 64ULL * 1024ULL * 1024ULL;
     }
+#endif
     g_pv.ram_size = (uint32_t)target;
     uint64_t ram_phys = pmm_alloc_pages(target / 4096ULL);
     uint64_t rom_phys = pmm_alloc_pages(ROM_SIZE / 4096ULL);
@@ -1051,13 +1059,18 @@ void m68060_boot_and_run(const BootInfo *bi) {
 
     uint64_t post_free = pmm_free_bytes();
     uint64_t sys_total = mm_total_ram_bytes();
-    if (post_free > (64ULL * 1024ULL * 1024ULL)) {
+    if (post_free > (16ULL * 1024ULL * 1024ULL)) {
+#if defined(__wasm__)
+        uint32_t slots = 1024U; /* 4 MiB cache inside Wasm linear memory */
+#else
         uint32_t slots = PV_BLK_CACHE_SLOTS; /* 16 MiB default */
         if (sys_total >= (3800ULL * 1024ULL * 1024ULL) && post_free >= (256ULL * 1024ULL * 1024ULL)) {
             slots = 16384U; /* 64 MiB on 4+ GiB systems */
         } else if (sys_total >= (1800ULL * 1024ULL * 1024ULL) && post_free >= (128ULL * 1024ULL * 1024ULL)) {
             slots = 8192U;  /* 32 MiB on 2+ GiB systems */
         }
+#endif
+        (void)sys_total;
         uint64_t data_phys = pmm_alloc_pages(slots);
         uint32_t tag_pages = (uint32_t)((slots * sizeof(pv_blk_tag_t) + 4095U) / 4096U);
         uint64_t tag_phys  = pmm_alloc_pages(tag_pages);
@@ -1088,7 +1101,7 @@ void m68060_boot_and_run(const BootInfo *bi) {
         kmemcpy(g_pv.rom, (const void *)(uintptr_t)bi->kickstart_rom.phys_addr, sz);
         kprintf("[68060] Loaded Kickstart 3.1 ROM (%lu bytes) -> $00F80000\n", (unsigned long)sz);
     } else {
-        kpanic("Missing kickstart31.rom from UEFI boot volume!");
+        kpanic("Missing kickstart31.rom from boot volume!");
     }
     if (bi->kickstart_ext.phys_addr && bi->kickstart_ext.size > 0) {
         size_t sz = bi->kickstart_ext.size < EXT_SIZE ? (size_t)bi->kickstart_ext.size : EXT_SIZE;
@@ -1133,22 +1146,42 @@ void m68060_boot_and_run(const BootInfo *bi) {
     }
     kprintf("[68060] Cold boot! PCR=0x%08x SSP=0x%08x PC=0x%08x\n",
             g_cpu.pcr, g_cpu.a[7], g_cpu.pc);
+}
 
-    /* Main execution loop with cooperative timer IRQ delivery */
+int m68060_step_slice(uint32_t max_insns) {
+    if (g_cpu.halted) return g_pv.explicit_poweroff ? 2 : -1;
+    m68060_run(&g_cpu, max_insns ? max_insns : 25000U);
+    uk_audio_poll();
+    uk_midi_poll();
+    if (g_pv.tmr_period_ms > 0) {
+        uint64_t now = timer_ms();
+        if ((now - g_pv.tmr_last_ms) >= g_pv.tmr_period_ms) {
+            g_pv.tmr_last_ms = now;
+            m68060_set_irq(&g_cpu, 6);
+        }
+    }
+    if (g_cpu.halted) return g_pv.explicit_poweroff ? 2 : -1;
+    if (g_cpu.stopped && g_cpu.pending_irq == 0) return 1;
+    return 0;
+}
+
+void m68060_get_wasm_stats(uint32_t *out8) {
+    if (!out8) return;
+    out8[0] = g_cpu.pc;
+    out8[1] = g_cpu.sr;
+    out8[2] = (uint32_t)(g_cpu.insns & 0xFFFFFFFFULL);
+    out8[3] = (uint32_t)(g_cpu.insns >> 32);
+    out8[4] = (g_cpu.tc >> 15) & 1U;
+    out8[5] = g_pv.ram_size >> 20;
+    out8[6] = g_cpu.halted ? 1U : 0U;
+    out8[7] = g_cpu.stopped ? 1U : 0U;
+}
+
+void m68060_boot_and_run(const BootInfo *bi) {
+    m68060_boot_init(bi);
     while (!g_cpu.halted) {
-        m68060_run(&g_cpu, 25000);
-        uk_audio_poll();
-        uk_midi_poll();
-        if (g_pv.tmr_period_ms > 0) {
-            uint64_t now = timer_ms();
-            if ((now - g_pv.tmr_last_ms) >= g_pv.tmr_period_ms) {
-                g_pv.tmr_last_ms = now;
-                m68060_set_irq(&g_cpu, 6);
-            }
-        }
-        if (g_cpu.stopped && g_cpu.pending_irq == 0) {
-            /* Wake on serial RX or HID event */
-            __asm__ volatile("hlt");
-        }
+        int st = m68060_step_slice(25000U);
+        if (st == 1) cpu_halt();
+        else if (st < 0 || st == 2) break;
     }
 }

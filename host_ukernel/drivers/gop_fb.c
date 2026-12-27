@@ -205,12 +205,15 @@ static bool bga_try_set_mode(uint32_t w, uint32_t h) {
     return true;
 }
 
+static volatile uint32_t g_fb_dirty = 0U;
+uint32_t fb_dirty_seq(void) { return g_fb_dirty; }
+
 static inline uint32_t pack_px(uint32_t argb) {
     if (g_fmt == BI_FB_FMT_RGBX8888) {
         uint32_t r = (argb >> 16) & 0xFF;
         uint32_t g = (argb >> 8) & 0xFF;
         uint32_t b = argb & 0xFF;
-        return (r) | (g << 8) | (b << 16);
+        return 0xFF000000U | (r) | (g << 8) | (b << 16);
     }
     return argb & 0x00FFFFFFU;
 }
@@ -253,17 +256,18 @@ uint64_t fb_size(void) { return g_fb_size; }
 
 void fb_clear(uint32_t argb) {
     g_con_valid = 0U;
-    if (g_gpu_ops && g_gpu_ops->clear) { g_gpu_ops->clear(argb); return; }
+    if (g_gpu_ops && g_gpu_ops->clear) { g_gpu_ops->clear(argb); g_fb_dirty++; return; }
     if (!g_fb) return;
     uint32_t p = pack_px(argb);
     for (uint32_t y = 0; y < g_h; y++) {
         uint32_t *row = g_fb + (size_t)y * g_pitch;
         for (uint32_t x = 0; x < g_w; x++) row[x] = p;
     }
+    g_fb_dirty++;
 }
 
 void fb_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t argb) {
-    if (g_gpu_ops && g_gpu_ops->fill_rect) { g_gpu_ops->fill_rect(x, y, w, h, argb); return; }
+    if (g_gpu_ops && g_gpu_ops->fill_rect) { g_gpu_ops->fill_rect(x, y, w, h, argb); g_fb_dirty++; return; }
     if (!g_fb || x >= g_w || y >= g_h) return;
     if (x + w > g_w) w = g_w - x;
     if (y + h > g_h) h = g_h - y;
@@ -272,10 +276,11 @@ void fb_fill_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t argb)
         uint32_t *row = g_fb + (size_t)(y + r) * g_pitch + x;
         for (uint32_t c = 0; c < w; c++) row[c] = p;
     }
+    g_fb_dirty++;
 }
 
 void fb_copy_rect(uint32_t sx, uint32_t sy, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) {
-    if (g_gpu_ops && g_gpu_ops->copy_rect) { g_gpu_ops->copy_rect(sx, sy, dx, dy, w, h); return; }
+    if (g_gpu_ops && g_gpu_ops->copy_rect) { g_gpu_ops->copy_rect(sx, sy, dx, dy, w, h); g_fb_dirty++; return; }
     if (!g_fb || w == 0 || h == 0 || sx >= g_w || sy >= g_h || dx >= g_w || dy >= g_h) return;
     if (sx + w > g_w) w = g_w - sx;
     if (dx + w > g_w) w = g_w - dx;
@@ -290,17 +295,22 @@ void fb_copy_rect(uint32_t sx, uint32_t sy, uint32_t dx, uint32_t dy, uint32_t w
         if (rev_x) { for (uint32_t j = w; j > 0; j--) dr[j - 1U] = sr[j - 1U]; }
         else       { for (uint32_t c = 0; c < w; c++) dr[c] = sr[c]; }
     }
+    g_fb_dirty++;
 }
 
 void fb_wait_vblank(void) {
     if (g_gpu_ops && g_gpu_ops->wait_vblank) { g_gpu_ops->wait_vblank(); return; }
+#if defined(__wasm__) || defined(__aarch64__)
+    return;
+#else
     /* Fallback VGA status register 0x3DA bit 3 (vertical retrace) with bounded timeout */
     for (uint32_t t = 0; t < 200000U && (inb(0x3DA) & 0x08U); t++) cpu_pause();
     for (uint32_t t = 0; t < 200000U && !(inb(0x3DA) & 0x08U); t++) cpu_pause();
+#endif
 }
 
 void fb_blit_rgb32(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint32_t *src, uint32_t src_pitch) {
-    if (g_gpu_ops && g_gpu_ops->blit_argb) { g_gpu_ops->blit_argb(x, y, w, h, src, src_pitch); return; }
+    if (g_gpu_ops && g_gpu_ops->blit_argb) { g_gpu_ops->blit_argb(x, y, w, h, src, src_pitch); g_fb_dirty++; return; }
     if (!g_fb || !src || x >= g_w || y >= g_h) return;
     if (x + w > g_w) w = g_w - x;
     if (y + h > g_h) h = g_h - y;
@@ -309,6 +319,7 @@ void fb_blit_rgb32(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint32_
         const uint32_t *srow = src + (size_t)r * src_pitch;
         for (uint32_t c = 0; c < w; c++) dst[c] = pack_px(srow[c]);
     }
+    g_fb_dirty++;
 }
 
 void fb_blit_rgb32_be(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t *src_be, uint32_t src_stride) {
@@ -318,6 +329,7 @@ void fb_blit_rgb32_be(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint
     if (y + h > g_h) h = g_h - y;
     if (g_gpu_ops && g_gpu_ops->blit_argb_be) {
         g_gpu_ops->blit_argb_be(x, y, w, h, src_be, src_stride);
+        g_fb_dirty++;
         return;
     }
     if (g_gpu_ops && g_gpu_ops->blit_argb) {
@@ -332,6 +344,7 @@ void fb_blit_rgb32_be(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint
             }
             g_gpu_ops->blit_argb(x, y + r, cw, 1, rowbuf, cw);
         }
+        g_fb_dirty++;
         return;
     }
     if (!g_fb) return;
@@ -345,6 +358,7 @@ void fb_blit_rgb32_be(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint
             p += 4;
         }
     }
+    g_fb_dirty++;
 }
 
 void fb_draw_char(uint32_t x, uint32_t y, char ch, uint32_t fg, uint32_t bg) {
@@ -360,6 +374,7 @@ void fb_draw_char(uint32_t x, uint32_t y, char ch, uint32_t fg, uint32_t bg) {
             dst[col] = (bits & (0x80 >> col)) ? fgp : bgp;
         }
     }
+    g_fb_dirty++;
 }
 
 void fb_console_set_colors(uint32_t fg, uint32_t bg) { g_fg = fg; g_bg = bg; }

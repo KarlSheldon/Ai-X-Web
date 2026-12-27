@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC_BUILD="/home/antigravity/AmigaDev/build/linux-full"
+SRC_SYSROOT="/home/antigravity/AmigaDev/build/m68k-sysroot"
+OUT_WEB="$ROOT_DIR/web"
+ASSETS="$OUT_WEB/assets"
+OBJ_DIR="$ROOT_DIR/build/wasm32/obj"
+STAGE_DIR="$ROOT_DIR/build/wasm32/sys"
+
+for req in "$SRC_BUILD/kickstart31.rom" "$SRC_BUILD/kickstart31_ext.rom" "$SRC_BUILD/fs_host_tool"; do
+    if [[ ! -f "$req" ]]; then
+        echo "ERROR: Missing required input: $req" >&2
+        exit 1
+    fi
+done
+
+rm -rf "$OBJ_DIR" "$STAGE_DIR" "$ASSETS"
+mkdir -p "$OBJ_DIR" "$STAGE_DIR" "$ASSETS"
+
+echo "[1/4] Compiling aixweb.wasm (wasm32 freestanding + full clean-room MC68060)..."
+CFLAGS_WASM=(
+    --target=wasm32
+    -O2
+    -ffreestanding
+    -fno-builtin
+    -fno-stack-protector
+    -Wall
+    -I"$ROOT_DIR/host_ukernel/include"
+    -I"$ROOT_DIR/cpu_m68060/include"
+)
+
+SRCS=(
+    host_ukernel/arch/wasm32/wasm_hal.c
+    host_ukernel/arch/x86_64/libk.c
+    host_ukernel/drivers/gop_fb.c
+    host_ukernel/drivers/gpu_hw_common.c
+    host_ukernel/drivers/bluetooth.c
+    host_ukernel/drivers/wpa2.c
+    host_ukernel/x64_app_host.c
+    cpu_m68060/core/cpu_060.c
+    cpu_m68060/fpu/fpu_soft80.c
+    cpu_m68060/fpu/fline_060.c
+    cpu_m68060/mmu/mmu_060.c
+    cpu_m68060/jit/jit_x86_64.c
+    cpu_m68060/paravirt/pv_hmem.c
+    cpu_m68060/paravirt/paravirt_bridge.c
+)
+
+OBJS=()
+for src in "${SRCS[@]}"; do
+    obj="$OBJ_DIR/$(echo "$src" | tr '/.' '__').o"
+    clang "${CFLAGS_WASM[@]}" -c "$ROOT_DIR/$src" -o "$obj"
+    OBJS+=("$obj")
+done
+
+wasm-ld \
+    --no-entry \
+    --export-dynamic \
+    --initial-memory=167772160 \
+    --max-memory=268435456 \
+    -z stack-size=524288 \
+    --gc-sections \
+    -o "$ASSETS/aixweb.wasm" \
+    "${OBJS[@]}"
+
+echo "[2/4] Staging Kickstart ROMs -> web/assets/..."
+cp "$SRC_BUILD/kickstart31.rom"     "$ASSETS/kickstart31.rom"
+cp "$SRC_BUILD/kickstart31_ext.rom" "$ASSETS/kickstart31_ext.rom"
+
+echo "[3/4] Building compact PFS3 AmigaSys disk image (amigasys_web.img)..."
+python3 /home/antigravity/AmigaDev/image/build_wb_assets.py "$STAGE_DIR"
+
+# Keep compact web image well under PFS3 2,048-inode cap and Cloudflare Pages 25 MiB limit
+rm -rf "$STAGE_DIR/Samples" "$STAGE_DIR/Samples.info" \
+       "$STAGE_DIR/Storage" "$STAGE_DIR/Storage.info" \
+       "$STAGE_DIR/Locale/Catalogs"
+mkdir -p "$STAGE_DIR/Locale/Catalogs"
+
+mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/usr/bin" "$STAGE_DIR/NDK/Include_I" "$STAGE_DIR/Examples/Asm" "$STAGE_DIR/REXX"
+cp -a "$SRC_SYSROOT/lib/ld.so.1"   "$STAGE_DIR/lib/ld.so.1"
+cp -a "$SRC_SYSROOT/lib/libc.so.6" "$STAGE_DIR/lib/libc.so.6"
+# Resolve symlinks so PFS3 stores real binaries cleanly
+for f in aixasm sysspeed amidock bpc bp; do
+    if [[ -f "$SRC_BUILD/$f" ]]; then
+        cp -L "$SRC_BUILD/$f" "$STAGE_DIR/usr/bin/$f"
+        chmod 755 "$STAGE_DIR/usr/bin/$f"
+    fi
+done
+if [[ -d "$ROOT_DIR/ndk/include_asm" ]]; then
+    cp -r "$ROOT_DIR/ndk/include_asm/." "$STAGE_DIR/NDK/Include_I/"
+fi
+if [[ -d "$ROOT_DIR/apps/aixasm/examples" ]]; then
+    cp -r "$ROOT_DIR/apps/aixasm/examples/." "$STAGE_DIR/Examples/Asm/"
+fi
+# Ensure runtime loader permissions, tmp dir, and canonical Startup-Sequence -> LoadWB
+chmod 755 "$STAGE_DIR/lib/ld.so.1" "$STAGE_DIR/lib/libc.so.6"
+mkdir -p "$STAGE_DIR/S" "$STAGE_DIR/tmp"
+cat > "$STAGE_DIR/S/Startup-Sequence" <<'EOF'
+; Ai XBench 64 v0.7 / Ai X Rom v.07 Startup-Sequence (Kickstart/Workbench 3.1/3.2 + AmigaDOS compatible)
+SetPatch QUIET
+If NOT EXISTS RAM:T
+  MakeDir RAM:T
+EndIf
+If NOT EXISTS RAM:Clipboards
+  MakeDir RAM:Clipboards
+EndIf
+If NOT EXISTS RAM:ENV
+  MakeDir RAM:ENV
+EndIf
+If NOT EXISTS RAM:ENV/Sys
+  MakeDir RAM:ENV/Sys
+EndIf
+Copy >NIL: ENVARC: RAM:ENV ALL NOREQ
+Assign MUI: SYS:MUI
+Assign LIBS: SYS:Classes ADD
+Assign LIBS: MUI:Libs ADD
+Assign NDK: SYS:NDK
+Assign INCLUDE: NDK:Include_H
+Assign INCLUDE_I: NDK:Include_I
+Assign AUTODOCS: NDK:Autodocs
+AddBuffers >NIL: DH0: 30
+AddDataTypes REFRESH QUIET
+IPrefs
+ConClip
+Path SYS:C SYS:System SYS:Utilities SYS:Tools SYS:Prefs SYS:Rexxc SYS:REXX SYS:S NDK:Tools ADD
+If EXISTS S:User-Startup
+  Execute S:User-Startup
+EndIf
+LoadWB
+EOF
+cat > "$STAGE_DIR/S/User-Startup" <<'EOF'
+; Ai-X-Web User-Startup
+EOF
+
+ENTRY_COUNT="$(find "$STAGE_DIR" | wc -l)"
+echo "Staged entries: $ENTRY_COUNT (PFS3 cap: 2048)"
+if [[ "$ENTRY_COUNT" -ge 1950 ]]; then
+    echo "ERROR: Too many staged entries ($ENTRY_COUNT) for PFS3 2048-inode table!" >&2
+    exit 1
+fi
+
+# Size compact MBR disk cleanly from real byte size (target ~22-24 MiB)
+STAGE_BYTES="$(du -sb "$STAGE_DIR" | awk '{print $1}')"
+STAGE_MB=$(( (STAGE_BYTES + 1048575) / 1048576 ))
+PART_MB=$(( STAGE_MB + 5 ))
+if [[ "$PART_MB" -lt 20 ]]; then PART_MB=20; fi
+TOTAL_MB=$(( PART_MB + 2 ))
+PART_LBA=2048
+PART_SECS=$(( PART_MB * 2048 ))
+
+DISK_IMG="$ASSETS/amigasys_web.img"
+truncate -s "${TOTAL_MB}M" "$DISK_IMG"
+parted -s "$DISK_IMG" mklabel msdos
+parted -s "$DISK_IMG" mkpart primary ext4 "${PART_LBA}s" "$((PART_LBA + PART_SECS - 1))s"
+printf '\x83' | dd of="$DISK_IMG" bs=1 seek=450 conv=notrunc status=none
+MKPFS_LOG="$OBJ_DIR/mkpfs3.log"
+"$SRC_BUILD/fs_host_tool" mkpfs3 "$DISK_IMG" "$PART_LBA" "$PART_SECS" "AmigaSys" "$STAGE_DIR" 2>&1 | tee "$MKPFS_LOG"
+if grep -q "error:" "$MKPFS_LOG"; then
+    echo "ERROR: mkpfs3 reported errors!" >&2
+    exit 1
+fi
+
+echo "[4/4] Writing manifest.json & SHA-256 checksums..."
+WASM_SZ="$(stat -c%s "$ASSETS/aixweb.wasm")"
+ROM_SZ="$(stat -c%s "$ASSETS/kickstart31.rom")"
+EXT_SZ="$(stat -c%s "$ASSETS/kickstart31_ext.rom")"
+DISK_SZ="$(stat -c%s "$ASSETS/amigasys_web.img")"
+cat > "$ASSETS/manifest.json" <<EOF
+{
+  "name": "Ai-X-Web",
+  "desktop": "Ai XBench 64 v0.7",
+  "rom": "Ai X Rom v.07",
+  "shell": "Ai X Shell",
+  "arch": "wasm32 / MC68060",
+  "files": {
+    "wasm": { "path": "assets/aixweb.wasm", "bytes": $WASM_SZ },
+    "rom":  { "path": "assets/kickstart31.rom", "bytes": $ROM_SZ },
+    "ext":  { "path": "assets/kickstart31_ext.rom", "bytes": $EXT_SZ },
+    "disk": { "path": "assets/amigasys_web.img", "bytes": $DISK_SZ }
+  }
+}
+EOF
+(cd "$ASSETS" && sha256sum aixweb.wasm kickstart31.rom kickstart31_ext.rom amigasys_web.img > SHA256SUMS)
+
+echo "=== Ai-X-Web BUILD COMPLETE ==="
+ls -lh "$ASSETS"
+cat "$ASSETS/SHA256SUMS"

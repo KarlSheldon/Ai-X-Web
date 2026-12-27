@@ -27,3 +27,6 @@ __pycache__/
 /books/
 posix_gnu/tarballs/
 posix_gnu/build/
+# Keep ready-to-deploy WebAssembly static host assets tracked
+!web/assets/*.rom
+!web/assets/*.img

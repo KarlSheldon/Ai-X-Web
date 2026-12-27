@@ -7,6 +7,7 @@
 #include "bootinfo.h"
 
 /* Compiler / asm helpers */
+#if defined(__x86_64__)
 static inline void outb(uint16_t port, uint8_t val) {
     __asm__ volatile("outb %0, %1" : : "a"(val), "Nd"(port));
 }
@@ -66,6 +67,25 @@ static inline void irq_restore(uint64_t f) {
 }
 static inline void cpu_pause(void) { __asm__ volatile("pause"); }
 static inline void cpu_halt(void)  { __asm__ volatile("hlt"); }
+#elif defined(__wasm__)
+static inline void outb(uint16_t port, uint8_t val) { (void)port; (void)val; }
+static inline uint8_t inb(uint16_t port) { (void)port; return 0xFFU; }
+static inline void outw(uint16_t port, uint16_t val) { (void)port; (void)val; }
+static inline uint16_t inw(uint16_t port) { (void)port; return 0xFFFFU; }
+static inline void outl(uint16_t port, uint32_t val) { (void)port; (void)val; }
+static inline uint32_t inl(uint16_t port) { (void)port; return 0xFFFFFFFFU; }
+static inline void io_wait(void) {}
+static inline uint64_t rdmsr(uint32_t msr) { (void)msr; return 0; }
+static inline void wrmsr(uint32_t msr, uint64_t val) { (void)msr; (void)val; }
+static inline uint64_t read_cr3(void) { return 0; }
+static inline void write_cr3(uint64_t val) { (void)val; }
+static inline void irq_disable(void) {}
+static inline void irq_enable(void) {}
+static inline uint64_t irq_save(void) { return 0; }
+static inline void irq_restore(uint64_t f) { (void)f; }
+static inline void cpu_pause(void) {}
+static inline void cpu_halt(void) {}
+#endif
 
 /* Spinlock */
 typedef struct { volatile uint32_t lock; } spinlock_t;
@@ -490,6 +510,10 @@ void usb_midi_bind(uk_usb_iface_t *u);
 void usb_scanner_bind(uk_usb_iface_t *u);
 
 /* Launch MC68060 Emulator & Unified Kernel */
+uint32_t fb_dirty_seq(void);
+void m68060_boot_init(const BootInfo *bi);
+int  m68060_step_slice(uint32_t max_insns);
+void m68060_get_wasm_stats(uint32_t *out8);
 void m68060_boot_and_run(const BootInfo *bi);
 bool m68060_was_explicit_poweroff(void);
 

@@ -114,23 +114,31 @@ static void kvformat(char **out, char *end, void (*sink)(char), const char *fmt,
                 break;
             }
             case 'd': case 'i': {
-                int64_t v = is_long ? va_arg(ap, int64_t) : (int64_t)va_arg(ap, int);
+                int64_t v = (is_long >= 2) ? (int64_t)va_arg(ap, long long)
+                          : (is_long == 1) ? (int64_t)va_arg(ap, long)
+                                           : (int64_t)va_arg(ap, int);
                 if (v < 0) { fmt_emit(out, end, sink, '-'); v = -v; }
                 fmt_uint(out, end, sink, (uint64_t)v, 10, 0, width, pad);
                 break;
             }
             case 'u': {
-                uint64_t v = is_long ? va_arg(ap, uint64_t) : (uint64_t)va_arg(ap, unsigned int);
+                uint64_t v = (is_long >= 2) ? (uint64_t)va_arg(ap, unsigned long long)
+                           : (is_long == 1) ? (uint64_t)va_arg(ap, unsigned long)
+                                            : (uint64_t)va_arg(ap, unsigned int);
                 fmt_uint(out, end, sink, v, 10, 0, width, pad);
                 break;
             }
             case 'x': {
-                uint64_t v = is_long ? va_arg(ap, uint64_t) : (uint64_t)va_arg(ap, unsigned int);
+                uint64_t v = (is_long >= 2) ? (uint64_t)va_arg(ap, unsigned long long)
+                           : (is_long == 1) ? (uint64_t)va_arg(ap, unsigned long)
+                                            : (uint64_t)va_arg(ap, unsigned int);
                 fmt_uint(out, end, sink, v, 16, 0, width, pad);
                 break;
             }
             case 'X': {
-                uint64_t v = is_long ? va_arg(ap, uint64_t) : (uint64_t)va_arg(ap, unsigned int);
+                uint64_t v = (is_long >= 2) ? (uint64_t)va_arg(ap, unsigned long long)
+                           : (is_long == 1) ? (uint64_t)va_arg(ap, unsigned long)
+                                            : (uint64_t)va_arg(ap, unsigned int);
                 fmt_uint(out, end, sink, v, 16, 1, width, pad);
                 break;
             }
@@ -183,5 +191,9 @@ void kpanic(const char *msg) {
     fb_console_puts("\n*** UKERNEL PANIC: ");
     fb_console_puts(msg ? msg : "fatal error");
     fb_console_puts(" ***\n");
+#if defined(__wasm__)
+    __builtin_trap();
+#else
     for (;;) cpu_halt();
+#endif
 }

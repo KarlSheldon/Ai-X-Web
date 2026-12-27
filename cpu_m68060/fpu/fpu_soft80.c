@@ -8,7 +8,7 @@
 static void mul64x64(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {
     *lo = _umul128(a, b, hi);
 }
-#elif defined(__SIZEOF_INT128__)
+#elif defined(__SIZEOF_INT128__) && !defined(__wasm__)
 static void mul64x64(uint64_t a, uint64_t b, uint64_t *hi, uint64_t *lo) {
     __uint128_t p = (__uint128_t)a * (__uint128_t)b;
     *lo = (uint64_t)p;

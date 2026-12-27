@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ai-X-Web — Ai XBench 64 v0.7 (WebAssembly)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230055aa'/%3E%3Cstop offset='65%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-family='sans-serif' font-size='28' font-weight='900' text-anchor='middle' fill='%23fff'%3EAi%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Landing / Boot Configuration View -->
+  <main id="landing" class="landing">
+    <section class="hero-card" aria-label="Ai-X-Web Boot Portal">
+      <div class="brand-row">
+        <div class="brand-mark">
+          <div class="checkmark-badge" aria-hidden="true">Ai</div>
+          <div>
+            <div class="eyebrow">Ai-X-Web &bull; Browser Fork</div>
+            <div style="font-size: 13px; color: var(--text-dim);">Ai X Rom v.07 &bull; WebAssembly / HTML5 Canvas</div>
+          </div>
+        </div>
+        <span class="version-pill">Kickstart 40.68 / WB 40.42 compat</span>
+      </div>
+
+      <h1>Ai XBench 64 v0.7</h1>
+      <p class="subtitle">
+        Boot the full clean-room MC68060 / 80-bit FPU / MMU microkernel, Kickstart ROMs, and PFS3
+        <code>AmigaSys</code> disk image directly inside your browser — zero plugins, zero external CDNs,
+        ready for <code>localhost</code> or any static web host.
+      </p>
+
+      <div class="badge-grid">
+        <span class="spec-badge">wasm32 freestanding</span>
+        <span class="spec-badge">MC68060 + FPU + MMU</span>
+        <span class="spec-badge">64 MiB Fast + 32 MiB PV_HMEM</span>
+        <span class="spec-badge">PFS3 AmigaSys + AiXAsm 1.0</span>
+        <span class="spec-badge">Zero-CDN / Offline Ready</span>
+      </div>
+
+      <div class="config-grid">
+        <div class="config-box">
+          <label class="field-label" for="resSelect">Framebuffer Resolution</label>
+          <select id="resSelect">
+            <option value="1024x768" selected>1024 &times; 768 (Default)</option>
+            <option value="800x600">800 &times; 600 (Compact)</option>
+          </select>
+        </div>
+
+        <div class="config-box">
+          <label class="field-label">Display Options</label>
+          <label class="toggle-line">
+            <input id="crtToggle" type="checkbox">
+            <span>CRT Scanlines Overlay</span>
+          </label>
+          <label class="toggle-line" style="margin-top: 8px;">
+            <input id="termAutoToggle" type="checkbox" checked>
+            <span>Open Ai X Shell Drawer</span>
+          </label>
+        </div>
+
+        <div class="config-box">
+          <label class="field-label" for="localDiskInput">Local Disk Override (Optional)</label>
+          <label class="file-trigger" for="localDiskInput">Choose .img / .hdf&hellip;</label>
+          <input id="localDiskInput" type="file" accept=".img,.hdf,.bin" class="hidden">
+          <div id="localDiskName" class="file-hint">Default: assets/amigasys_web.img</div>
+        </div>
+      </div>
+
+      <div class="cta-row">
+        <button id="bootBtn" class="btn-primary" type="button">Enter &amp; Boot Ai XBench 64 v0.7</button>
+        <span class="cta-note">Tip: Right-click on the canvas opens Amiga menus. Use <code>?autoboot=1</code> to launch immediately.</span>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap hidden">
+        <div class="progress-meta">
+          <span id="progressLabel">Loading assets&hellip;</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <div id="errorBox" class="error-box hidden" role="alert"></div>
+
+      <footer class="landing-foot">
+        <span>Compatible with Workbench, Kickstart &amp; AmigaDOS 3.1 / 3.2 (40.42 / 40.68)</span>
+        <span>Includes Ai X Shell, AiXAsm 1.0, SysSpeed, AmiDock &amp; Borland Pascal IDE</span>
+      </footer>
+    </section>
+  </main>
+
+  <!-- Active Runtime View -->
+  <section id="runtime" class="runtime hidden" aria-label="Ai XBench 64 v0.7 Runtime">
+    <header class="topbar">
+      <div class="top-left">
+        <span class="top-brand">
+          <span id="statusDot" class="status-dot"></span>
+          <span>Ai XBench 64 v0.7</span>
+        </span>
+        <span class="stat-pill">Ai X Rom v.07</span>
+      </div>
+
+      <div class="top-stats">
+        <span class="stat-pill">FPS <strong id="statFps">0</strong></span>
+        <span class="stat-pill">MIPS <strong id="statMips">0.0</strong></span>
+        <span class="stat-pill">PC <strong id="statPc">00000000</strong></span>
+        <span class="stat-pill">MMU <strong id="statMmu">OFF</strong></span>
+        <span class="stat-pill">Disk R/W <strong id="statDisk">0/0</strong></span>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnReboot" class="btn-tool" type="button" title="Warm reboot keeping current disk edits">Reboot</button>
+        <button id="btnScanlines" class="btn-tool" type="button" title="Toggle CRT scanlines">Scanlines</button>
+        <button id="btnSaveDisk" class="btn-tool" type="button" title="Download modified disk snapshot">Save Disk</button>
+        <button id="btnLoadDisk" class="btn-tool" type="button" title="Load a local .img/.hdf disk and reboot">Load Disk</button>
+        <button id="btnTermToggle" class="btn-tool active" type="button" title="Show/hide Ai X Shell serial console">Ai X Shell</button>
+        <button id="btnFullscreen" class="btn-tool" type="button" title="Toggle fullscreen">Fullscreen</button>
+      </div>
+    </header>
+
+    <div class="stage" id="stage">
+      <div id="canvasFrame" class="canvas-frame">
+        <canvas id="screen" width="1024" height="768" tabindex="0"></canvas>
+        <div class="scanlines-overlay" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <aside id="terminalDrawer" class="terminal-drawer" aria-label="Ai X Shell Serial Console">
+      <div class="term-header">
+        <span class="term-title">Ai X Shell &mdash; Serial Console</span>
+        <div class="quick-cmds">
+          <button class="btn-chip" type="button" data-cmd="Version">Version</button>
+          <button class="btn-chip" type="button" data-cmd="Avail">Avail</button>
+          <button class="btn-chip" type="button" data-cmd="Dir SYS:Examples/Asm">Asm Examples</button>
+          <button class="btn-chip" type="button" data-cmd="/usr/bin/aixasm --assemble /sys/Examples/Asm/hello_dos.asm -o /tmp/web_hello;;/tmp/web_hello">Run AiXAsm Demo</button>
+          <button class="btn-chip" type="button" id="btnClearTerm">Clear</button>
+        </div>
+      </div>
+      <pre id="termLog" class="term-log"></pre>
+      <form id="termForm" class="term-input-row" autocomplete="off">
+        <span class="term-prompt">Ai X Shell&gt;</span>
+        <input id="termInput" type="text" placeholder="Type an AmigaDOS command and press Enter (e.g. Version, Dir SYS:, Avail)&hellip;">
+        <button class="btn-tool" type="submit">Send</button>
+      </form>
+    </aside>
+  </section>
+
+  <input id="runtimeDiskInput" type="file" accept=".img,.hdf,.bin" class="hidden">
+  <script type="module" src="aix_web.js"></script>
+</body>
+</html>
