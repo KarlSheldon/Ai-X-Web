@@ -38,12 +38,15 @@ SRCS=(
     host_ukernel/drivers/gpu_hw_common.c
     host_ukernel/drivers/bluetooth.c
     host_ukernel/drivers/wpa2.c
+    host_ukernel/drivers/wifi_drivers.c
+    host_ukernel/drivers/mesa_x64_bridge.c
     host_ukernel/x64_app_host.c
     cpu_m68060/core/cpu_060.c
     cpu_m68060/fpu/fpu_soft80.c
     cpu_m68060/fpu/fline_060.c
     cpu_m68060/mmu/mmu_060.c
     cpu_m68060/jit/jit_x86_64.c
+    cpu_m68060/chipset/amiga_chipset_hle.c
     cpu_m68060/paravirt/pv_hmem.c
     cpu_m68060/paravirt/paravirt_bridge.c
 )
@@ -58,7 +61,7 @@ done
 wasm-ld \
     --no-entry \
     --export-dynamic \
-    --initial-memory=167772160 \
+    --initial-memory=176160768 \
     --max-memory=268435456 \
     -z stack-size=524288 \
     --gc-sections \
@@ -81,6 +84,8 @@ mkdir -p "$STAGE_DIR/Locale/Catalogs"
 mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/usr/bin" "$STAGE_DIR/Demos" "$STAGE_DIR/NDK/Include_I" "$STAGE_DIR/Examples/Asm" "$STAGE_DIR/REXX"
 cp -a "$SRC_SYSROOT/lib/ld.so.1"   "$STAGE_DIR/lib/ld.so.1"
 cp -a "$SRC_SYSROOT/lib/libc.so.6" "$STAGE_DIR/lib/libc.so.6"
+cp -L "$SRC_SYSROOT/lib/libz.so.1" "$STAGE_DIR/lib/libz.so.1"
+chmod 755 "$STAGE_DIR/lib/libz.so.1"
 # Resolve symlinks so PFS3 stores real binaries cleanly
 for f in aixasm sysspeed amidock bpc bp boingball bobsdemo pascalsprites; do
     if [[ -f "$SRC_BUILD/$f" ]]; then
@@ -120,14 +125,23 @@ Assign MUI: SYS:MUI
 Assign LIBS: SYS:Classes ADD
 Assign LIBS: MUI:Libs ADD
 Assign NDK: SYS:NDK
-Assign INCLUDE: NDK:Include_H
-Assign INCLUDE_I: NDK:Include_I
-Assign AUTODOCS: NDK:Autodocs
+If EXISTS NDK:Include_H
+  Assign INCLUDE: NDK:Include_H
+EndIf
+If EXISTS NDK:Include_I
+  Assign INCLUDE_I: NDK:Include_I
+EndIf
+If EXISTS NDK:Autodocs
+  Assign AUTODOCS: NDK:Autodocs
+EndIf
 AddBuffers >NIL: DH0: 30
 AddDataTypes REFRESH QUIET
 IPrefs
 ConClip
-Path SYS:C SYS:System SYS:Utilities SYS:Tools SYS:Prefs SYS:Rexxc SYS:REXX SYS:S NDK:Tools ADD
+Path SYS:C SYS:System SYS:Utilities SYS:Tools SYS:Prefs SYS:Rexxc SYS:REXX SYS:S ADD
+If EXISTS NDK:Tools
+  Path NDK:Tools ADD
+EndIf
 If EXISTS S:User-Startup
   Execute S:User-Startup
 EndIf
@@ -173,14 +187,14 @@ if [[ "$ENTRY_COUNT" -ge 1950 ]]; then
     exit 1
 fi
 
-# Size compact MBR disk cleanly from real byte size (target ~22-24 MiB)
-STAGE_BYTES="$(du -sb "$STAGE_DIR" | awk '{print $1}')"
-STAGE_MB=$(( (STAGE_BYTES + 1048575) / 1048576 ))
-PART_MB=$(( STAGE_MB + 5 ))
-if [[ "$PART_MB" -lt 20 ]]; then PART_MB=20; fi
-TOTAL_MB=$(( PART_MB + 2 ))
+# Size compact MBR disk cleanly from real allocated block size (strictly <=24-25 MiB for Cloudflare Pages)
+STAGE_MB="$(du -sm "$STAGE_DIR" | awk '{print $1}')"
+PART_MB=$(( STAGE_MB + 1 ))
+if [[ "$PART_MB" -lt 23 ]]; then PART_MB=23; fi
+TOTAL_MB=$(( PART_MB + 1 ))
 PART_LBA=2048
 PART_SECS=$(( PART_MB * 2048 ))
+echo "Compact disk sizing: stage=${STAGE_MB}M part=${PART_MB}M total=${TOTAL_MB}M"
 
 DISK_IMG="$ASSETS/amigasys_web.img"
 truncate -s "${TOTAL_MB}M" "$DISK_IMG"

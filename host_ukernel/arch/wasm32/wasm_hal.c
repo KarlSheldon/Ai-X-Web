@@ -30,7 +30,7 @@ extern uint8_t __heap_base;
 
 /* ==================== Static Buffers & State ==================== */
 #define ROM_BUF_BYTES (512U * 1024U)
-#define EXT_BUF_BYTES (1024U * 1024U)
+#define EXT_BUF_BYTES (1536U * 1024U)
 #define HMEM_CHUNK_SZ (2ULL * 1024ULL * 1024ULL)
 #define HMEM_CHUNKS   16U /* 32 MiB PV_HMEM pool */
 
@@ -276,6 +276,11 @@ void uk_net_register(const uk_net_ops_t *o)         { g_net_ops = o; }
 const uk_net_ops_t *uk_net_get(void)                { return g_net_ops; }
 void uk_x64_register(const uk_x64_ops_t *o)         { g_x64_ops = o; }
 const uk_x64_ops_t *uk_x64_get(void)                { return g_x64_ops; }
+static const uk_usb_serial_ops_t *g_usbser_ops = NULL;
+void uk_usb_serial_register(const uk_usb_serial_ops_t *o) { g_usbser_ops = o; }
+const uk_usb_serial_ops_t *uk_usb_serial_get(void)        { return g_usbser_ops; }
+int usb_serial_driver_init(void)                          { return 0; }
+void pci_enable_busmaster(const pci_dev_t *d)             { (void)d; }
 
 void pci_init(void) {}
 int pci_dev_count(void) { return 0; }

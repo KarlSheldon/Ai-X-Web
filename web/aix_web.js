@@ -213,7 +213,7 @@ async function loadAssetsIfNeeded() {
   const expectedTotal =
     (manifest?.files?.wasm?.bytes || 400000) +
     (manifest?.files?.rom?.bytes || 524288) +
-    (manifest?.files?.ext?.bytes || 1048576) +
+    (manifest?.files?.ext?.bytes || 1572864) +
     (pendingLocalDiskFile ? pendingLocalDiskFile.size : (manifest?.files?.disk?.bytes || 25000000));
 
   let doneBytes = 0;
