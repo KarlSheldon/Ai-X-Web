@@ -78,7 +78,36 @@ python3 /home/antigravity/AmigaDev/image/build_wb_assets.py "$STAGE_DIR"
 # Keep compact web image well under PFS3 2,048-inode cap and Cloudflare Pages 25 MiB limit
 rm -rf "$STAGE_DIR/Samples" "$STAGE_DIR/Samples.info" \
        "$STAGE_DIR/Storage" "$STAGE_DIR/Storage.info" \
-       "$STAGE_DIR/Locale/Catalogs"
+       "$STAGE_DIR/Locale/Catalogs" \
+       "$STAGE_DIR/Locale/Help" \
+       "$STAGE_DIR/Prefs/Presets/Backdrops" \
+       "$STAGE_DIR/Prefs/Presets/AmI_x64_Logo.png" \
+       "$STAGE_DIR/Fonts/Microsoft_Web_Fonts.txt" \
+       "$STAGE_DIR/Fonts/Google_Web_Fonts.txt"
+rm -f "$STAGE_DIR/Devs/DataTypes/"*.info
+# Keep core Liberation/DejaVu + Amiga bitmap fonts; drop optional large MS/Google web font packs for <25 MiB web image
+python3 - "$STAGE_DIR/Fonts" <<'PYEOF'
+import os, sys
+fdir = sys.argv[1]
+keep_tt = ("DejaVu", "Liberation", "FreeSans", "FreeSerif", "FreeMono", "Loma")
+for sub in ("_TrueType", "_OpenType"):
+    sd = os.path.join(fdir, sub)
+    if not os.path.isdir(sd):
+        continue
+    for fn in list(os.listdir(sd)):
+        if not fn.startswith(keep_tt):
+            os.remove(os.path.join(sd, fn))
+for fn in list(os.listdir(fdir)):
+    if fn.endswith(".otag"):
+        data = open(os.path.join(fdir, fn), "rb").read()
+        for sub in (b"_TrueType/", b"_OpenType/"):
+            if sub in data:
+                # Extract filename stem after _TrueType/ or _OpenType/
+                after = data.split(sub, 1)[1].split(b"\x00", 1)[0].decode("ascii", "ignore")
+                if after and not os.path.exists(os.path.join(fdir, sub.decode().rstrip("/"), after)):
+                    os.remove(os.path.join(fdir, fn))
+                    break
+PYEOF
 mkdir -p "$STAGE_DIR/Locale/Catalogs"
 
 mkdir -p "$STAGE_DIR/lib" "$STAGE_DIR/usr/bin" "$STAGE_DIR/Demos" "$STAGE_DIR/NDK/Include_I" "$STAGE_DIR/Examples/Asm" "$STAGE_DIR/REXX"
@@ -106,7 +135,7 @@ fi
 chmod 755 "$STAGE_DIR/lib/ld.so.1" "$STAGE_DIR/lib/libc.so.6"
 mkdir -p "$STAGE_DIR/S" "$STAGE_DIR/tmp"
 cat > "$STAGE_DIR/S/Startup-Sequence" <<'EOF'
-; Ai XBench 64 v0.7 / Ai X Rom v.07 Startup-Sequence (Kickstart/Workbench 3.1/3.2 + AmigaDOS compatible)
+; AmI x64 v0.7 / AmI x64 Rom v.07 Startup-Sequence (Kickstart/Workbench 3.1/3.2 + AmigaDOS compatible)
 SetPatch QUIET
 If NOT EXISTS RAM:T
   MakeDir RAM:T
