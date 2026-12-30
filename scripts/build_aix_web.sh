@@ -116,12 +116,19 @@ cp -a "$SRC_SYSROOT/lib/libc.so.6" "$STAGE_DIR/lib/libc.so.6"
 cp -L "$SRC_SYSROOT/lib/libz.so.1" "$STAGE_DIR/lib/libz.so.1"
 chmod 755 "$STAGE_DIR/lib/libz.so.1"
 # Resolve symlinks so PFS3 stores real binaries cleanly
-for f in aixasm sysspeed amidock bpc bp boingball bobsdemo pascalsprites; do
+for f in aixasm sysspeed amidock bpc bp boingball bobsdemo pascalsprites rustc cargo airustide; do
     if [[ -f "$SRC_BUILD/$f" ]]; then
         cp -L "$SRC_BUILD/$f" "$STAGE_DIR/usr/bin/$f"
         chmod 755 "$STAGE_DIR/usr/bin/$f"
     fi
 done
+if [[ -f "$SRC_BUILD/librust_std.a" ]]; then
+    mkdir -p "$STAGE_DIR/usr/lib/rust/crates" "$STAGE_DIR/usr/include/rust" "$STAGE_DIR/Examples/Rust"
+    cp -L "$SRC_BUILD/librust_std.a" "$STAGE_DIR/usr/lib/rust/librust_std.a"
+    cp -f "$ROOT_DIR/rust/runtime/rust_std.h" "$STAGE_DIR/usr/include/rust/rust_std.h"
+    cp -f "$ROOT_DIR/rust/crates/crates_manifest.txt" "$STAGE_DIR/usr/lib/rust/crates/crates_manifest.txt"
+    cp -r "$ROOT_DIR/apps/airustide/examples/." "$STAGE_DIR/Examples/Rust/"
+fi
 if [[ -f "$ROOT_DIR/pascal/examples/pascal_sprite_demo.pas" ]]; then
     cp -f "$ROOT_DIR/pascal/examples/pascal_sprite_demo.pas" "$STAGE_DIR/Demos/pascal_sprite_demo.pas"
 fi
