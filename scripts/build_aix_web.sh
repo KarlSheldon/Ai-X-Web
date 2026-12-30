@@ -174,7 +174,7 @@ AddBuffers >NIL: DH0: 30
 AddDataTypes REFRESH QUIET
 IPrefs
 ConClip
-Path SYS:C SYS:System SYS:Utilities SYS:Tools SYS:Prefs SYS:Rexxc SYS:REXX SYS:S ADD
+Path SYS:C SYS:System SYS:Utilities SYS:Tools SYS:Development SYS:Prefs SYS:Rexxc SYS:REXX SYS:S ADD
 If EXISTS NDK:Tools
   Path NDK:Tools ADD
 EndIf
